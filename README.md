@@ -1,7 +1,7 @@
 ﻿# Jarvis - Personal AI Assistant
 
 Gopal Kumar ka personal AI assistant. Hybrid hosting: PC ghar, phone aur watch client.
-Base: Personal AI Agent (Windows + Kali), live code se ban raha hai, scratch se nahi.
+Base: koi nahi. Jarvis apna alag hai, scratch se ban raha hai. Personal AI Agent se joda nahi hai.
 
 ## Structure
 - backend/server - PC server (FastAPI)
@@ -22,3 +22,4 @@ Base: Personal AI Agent (Windows + Kali), live code se ban raha hai, scratch se 
 - Memory full verbatim, summary sirf index.
 - Manual camera/mic OFF master hai.
 - Confidential kaam me hi poochna, baaki sab permission hai.
+
