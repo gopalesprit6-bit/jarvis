@@ -1,0 +1,30 @@
+﻿<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Jarvis</title>
+<style>body{font-family:sans-serif;background:#111;color:#eee;max-width:640px;margin:40px auto;padding:0 16px}button{padding:8px 14px;margin:4px;border-radius:8px;border:1px solid #555;background:#222;color:#eee;cursor:pointer}.on{background:#14532d}.row{display:flex;gap:8px;flex-wrap:wrap}#log{white-space:pre-wrap;background:#1a1a1a;padding:12px;border-radius:8px;min-height:200px;margin-top:12px}#msg{width:70%;padding:8px;border-radius:8px;border:1px solid #555;background:#222;color:#eee}</style>
+</head>
+<body>
+<h1>Jarvis</h1>
+<div class="row">
+<button id="btn-screen">Screen: ...</button>
+<button id="btn-camera">Camera: ...</button>
+<button id="btn-mic">Mic: ...</button>
+</div>
+<div style="margin-top:12px"><input id="msg" placeholder="Jarvis se bolo..."><button id="send">Bhejo</button></div>
+<div id="log"></div>
+<script>
+async function loadSettings(){const r=await fetch("/api/settings");const s=await r.json();setBtn("btn-screen","Screen",s.screen_viewing);setBtn("btn-camera","Camera",s.camera);setBtn("btn-mic","Mic",s.mic);}
+function setBtn(id,label,val){const b=document.getElementById(id);b.textContent=label+": "+(val?"ON":"OFF");b.className=val?"on":"";}
+async function toggle(key){const r=await fetch("/api/settings");const s=await r.json();s[key]=!s[key];await fetch("/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(s)});loadSettings();}
+document.getElementById("btn-screen").addEventListener("click",()=>toggle("screen_viewing"));
+document.getElementById("btn-camera").addEventListener("click",()=>toggle("camera"));
+document.getElementById("btn-mic").addEventListener("click",()=>toggle("mic"));
+document.getElementById("send").addEventListener("click",sendMsg);
+document.getElementById("msg").addEventListener("keydown",e=>{if(e.key==="Enter")sendMsg();});
+async function sendMsg(){const m=document.getElementById("msg").value;if(!m)return;const log=document.getElementById("log");log.textContent+="Tum: "+m+"\n";document.getElementById("msg").value="";const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:m})});const d=await r.json();log.textContent+="Jarvis: "+d.reply+"\n";}
+loadSettings();
+</script>
+</body>
+</html>
