@@ -1,7 +1,7 @@
 ﻿# Jarvis - Personal AI Assistant
 
-Gopal Kumar ka personal AI assistant. Hybrid hosting: PC ghar, phone aur watch client.
-Base: koi nahi. Jarvis apna alag hai, scratch se ban raha hai. Personal AI Agent se joda nahi hai.
+Personal AI assistant of Gopal Kumar. Hybrid hosting: PC is home, phone and watch are clients.
+Base: none. Jarvis is its own thing, built from scratch. Not connected to the Personal AI Agent.
 
 ## Structure
 - backend/server - PC server (FastAPI)
@@ -13,13 +13,12 @@ Base: koi nahi. Jarvis apna alag hai, scratch se ban raha hai. Personal AI Agent
 - backend/tools - tools (PDFKaro, browser, files)
 - frontend/phone-app - Flutter phone app
 - frontend/web-chat - web chat client
-- data/ - memory log, containers, vault (local only, git me nahi jayega)
-- scripts/ - setup aur deploy scripts
+- data/ - memory log, containers, vault (local only, never goes to git)
+- scripts/ - setup and deploy scripts
 - tests/ - tests
 
 ## Rules
-- Free models only. No paid service without Gopal ki permission.
-- Memory full verbatim, summary sirf index.
-- Manual camera/mic OFF master hai.
-- Confidential kaam me hi poochna, baaki sab permission hai.
-
+- Free models only. No paid service without permission from Gopal.
+- Memory is full verbatim, summary is only an index.
+- Manual camera/mic OFF is master.
+- Ask only for confidential work, everything else is permitted.

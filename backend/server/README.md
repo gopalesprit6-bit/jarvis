@@ -1,6 +1,6 @@
-﻿# Jarvis server - apna alag server
+﻿# Jarvis server - its own server
 
-Personal AI Agent se alag, scratch se ban raha hai. Koi agent code yahan nahi hai.
+Separate from the Personal AI Agent, built from scratch. No agent code here.
 
 Run: scripts\start-jarvis.ps1 (port 8002)
 Health: GET /api/health
