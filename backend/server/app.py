@@ -6,6 +6,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 import access
 import brain
+import commands
 import phone_setup
 import memory
 import settings
@@ -42,6 +43,10 @@ def health():
 
 @app.post("/api/chat")
 def chat(body: ChatIn):
+    command_reply = commands.handle_command(body.message)
+    if command_reply is not None:
+        memory.log_turn(body.message, command_reply, "command")
+        return {"reply": command_reply, "model": "command"}
     reply, model = brain.think(body.message)
     memory.log_turn(body.message, reply, model)
     return {"reply": reply, "model": model}
@@ -111,3 +116,4 @@ def block_app_api(body: AppIn):
 @app.post("/api/access/unblock")
 def unblock_app_api(body: AppIn):
     return {"blocked_apps": access.unblock_app(body.app)}
+
