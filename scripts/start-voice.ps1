@@ -1,4 +1,6 @@
-﻿$venvPy = "E:\Jarvis\.venv\Scripts\python.exe"
+﻿$old = Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" | Where-Object { $_.CommandLine -like "*listener.py*" }
+if ($old) { $old | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; Start-Sleep -Seconds 2 }
+$venvPy = "E:\Jarvis\.venv\Scripts\python.exe"
 $env:PYTHONIOENCODING = "utf-8"
 $log = "E:\Jarvis\data\voice.log"
 $errLog = "E:\Jarvis\data\voice-err.log"
