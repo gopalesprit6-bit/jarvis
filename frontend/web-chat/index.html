@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Jarvis</title>
-<style>body{font-family:sans-serif;background:#111;color:#eee;max-width:640px;margin:40px auto;padding:0 16px}button{padding:8px 14px;margin:4px;border-radius:8px;border:1px solid #555;background:#222;color:#eee;cursor:pointer}.on{background:#14532d}.row{display:flex;gap:8px;flex-wrap:wrap}#log{white-space:pre-wrap;background:#1a1a1a;padding:12px;border-radius:8px;min-height:200px;margin-top:12px}#msg{width:70%;padding:8px;border-radius:8px;border:1px solid #555;background:#222;color:#eee}</style>
+<style>body{font-family:sans-serif;background:#111;color:#eee;max-width:640px;margin:40px auto;padding:0 16px}button{padding:8px 14px;margin:4px;border-radius:8px;border:1px solid #555;background:#222;color:#eee;cursor:pointer}.on{background:#14532d}.row{display:flex;gap:8px;flex-wrap:wrap}#log{white-space:pre-wrap;background:#1a1a1a;padding:12px;border-radius:8px;min-height:200px;margin-top:12px}#msg{width:70%;padding:8px;border-radius:8px;border:1px solid #555;background:#222;color:#eee}#access{background:#1a1a1a;padding:12px;border-radius:8px;margin-top:12px}</style>
 </head>
 <body>
 <h1>Jarvis</h1>
@@ -15,19 +15,27 @@
 <div style="margin-top:12px"><input id="msg" placeholder="Talk to Jarvis..."><button id="send">Send</button></div>
 <div style="margin-top:12px"><input type="file" id="file"><button id="upload">Upload</button></div>
 <div id="log"></div>
+<h2>Access</h2>
+<div id="access"></div>
+<div style="margin-top:12px"><input id="block-app" placeholder="App name to block..."><button id="block-btn">Block</button></div>
 <script>
 async function loadSettings(){const r=await fetch("/api/settings");const s=await r.json();setBtn("btn-screen","Screen",s.screen_viewing);setBtn("btn-camera","Camera",s.camera);setBtn("btn-mic","Mic",s.mic);}
 function setBtn(id,label,val){const b=document.getElementById(id);b.textContent=label+": "+(val?"ON":"OFF");b.className=val?"on":"";}
 async function toggle(key){const r=await fetch("/api/settings");const s=await r.json();s[key]=!s[key];await fetch("/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(s)});loadSettings();}
+async function loadAccess(){const r=await fetch("/api/access");const a=await r.json();const d=document.getElementById("access");let h="Permissions: Screen "+(a.permissions.screen_viewing?"ON":"OFF")+", Camera "+(a.permissions.camera?"ON":"OFF")+", Mic "+(a.permissions.mic?"ON":"OFF")+"<br>Blocked apps: ";a.blocked_apps.forEach(n=>{h+=n+" <button onclick=\"unblockApp('"+n+"')\">Unblock</button> ";});d.innerHTML=h+"<br>"+a.note;}
+async function unblockApp(n){await fetch("/api/access/unblock",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({app:n})});loadAccess();}
 document.getElementById("btn-screen").addEventListener("click",()=>toggle("screen_viewing"));
 document.getElementById("btn-camera").addEventListener("click",()=>toggle("camera"));
 document.getElementById("btn-mic").addEventListener("click",()=>toggle("mic"));
 document.getElementById("send").addEventListener("click",sendMsg);
 document.getElementById("msg").addEventListener("keydown",e=>{if(e.key==="Enter")sendMsg();});
 document.getElementById("upload").addEventListener("click",uploadFile);
+document.getElementById("block-btn").addEventListener("click",blockApp);
 async function sendMsg(){const m=document.getElementById("msg").value;if(!m)return;const log=document.getElementById("log");log.textContent+="You: "+m+"\n";document.getElementById("msg").value="";const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:m})});const d=await r.json();log.textContent+="Jarvis: "+d.reply+"\n";}
 async function uploadFile(){const f=document.getElementById("file").files[0];if(!f)return;const fd=new FormData();fd.append("file",f);const r=await fetch("/api/upload",{method:"POST",body:fd});const d=await r.json();const log=document.getElementById("log");log.textContent+="Uploaded: "+d.filename+" ("+d.size+" bytes)\n";}
+async function blockApp(){const n=document.getElementById("block-app").value;if(!n)return;await fetch("/api/access/block",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({app:n})});document.getElementById("block-app").value="";loadAccess();}
 loadSettings();
+loadAccess();
 </script>
 </body>
 </html>

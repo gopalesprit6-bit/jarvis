@@ -4,6 +4,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, File, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
+import access
 import brain
 import phone_setup
 import memory
@@ -91,3 +92,22 @@ async def upload(file: UploadFile = File(...)):
     with open(path, "wb") as f:
         f.write(content)
     return {"filename": file.filename, "size": len(content), "path": path}
+
+
+class AppIn(BaseModel):
+    app: str
+
+
+@app.get("/api/access")
+def get_access_api():
+    return access.get_access()
+
+
+@app.post("/api/access/block")
+def block_app_api(body: AppIn):
+    return {"blocked_apps": access.block_app(body.app)}
+
+
+@app.post("/api/access/unblock")
+def unblock_app_api(body: AppIn):
+    return {"blocked_apps": access.unblock_app(body.app)}
