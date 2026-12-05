@@ -1,10 +1,11 @@
 ﻿import os
 from datetime import datetime
 from dotenv import load_dotenv
-from fastapi import FastAPI
+from fastapi import FastAPI, File, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 import brain
+import phone_setup
 import memory
 import settings
 
@@ -66,3 +67,27 @@ def get_settings_api():
 @app.post("/api/settings")
 def set_settings_api(body: dict):
     return settings.set_settings(body)
+
+
+@app.get("/api/phone-status")
+def phone_status():
+    return {"devices": phone_setup.list_devices(), "adb": os.path.exists(phone_setup.ADB)}
+
+
+@app.post("/api/setup-phone")
+def setup_phone_api():
+    base = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    apk = os.path.join(base, "frontend", "phone-app", "jarvis.apk")
+    return phone_setup.setup_phone(apk)
+
+
+@app.post("/api/upload")
+async def upload(file: UploadFile = File(...)):
+    base = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    folder = os.path.join(base, "data", "uploads")
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, file.filename)
+    content = await file.read()
+    with open(path, "wb") as f:
+        f.write(content)
+    return {"filename": file.filename, "size": len(content), "path": path}
