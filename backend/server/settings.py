@@ -12,7 +12,7 @@ def settings_path():
     return os.path.join(folder, "settings.json")
 
 
-DEFAULTS = {"screen_viewing": True, "camera": True, "mic": True, "blocked_apps": ["Google Pay", "PhonePe", "Paytm", "BHIM UPI"]}
+DEFAULTS = {"screen_viewing": True, "camera": True, "mic": True, "blocked_apps": []}
 BOOL_KEYS = ["screen_viewing", "camera", "mic"]
 
 
@@ -20,7 +20,7 @@ def get_settings():
     path = settings_path()
     if not os.path.exists(path):
         return dict(DEFAULTS)
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, "r", encoding="utf-8-sig") as f:
         data = json.load(f)
     merged = dict(DEFAULTS)
     merged.update(data)
@@ -34,6 +34,7 @@ def set_settings(patch):
             current[key] = bool(patch[key])
     if "blocked_apps" in patch and isinstance(patch["blocked_apps"], list):
         current["blocked_apps"] = patch["blocked_apps"]
-    with open(settings_path(), "w", encoding="utf-8") as f:
+    with open(settings_path(), "w", encoding="utf-8-sig") as f:
         json.dump(current, f, indent=2)
     return current
+

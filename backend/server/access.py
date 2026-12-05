@@ -6,7 +6,7 @@ def get_access():
     return {
         "permissions": {"screen_viewing": s["screen_viewing"], "camera": s["camera"], "mic": s["mic"]},
         "blocked_apps": s.get("blocked_apps", []),
-        "note": "Jarvis never opens, reads or automates blocked apps. Banking and UPI apps are blocked by default."
+        "note": "Nothing is blocked by default. You block or unblock apps yourself. Jarvis has no rules of its own."
     }
 
 
