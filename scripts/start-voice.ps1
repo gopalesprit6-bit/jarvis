@@ -1,3 +1,6 @@
 ﻿$venvPy = "E:\Jarvis\.venv\Scripts\python.exe"
-Start-Process -FilePath $venvPy -ArgumentList "listener.py" -WorkingDirectory "E:\Jarvis\backend\voice" -RedirectStandardOutput "E:\Jarvis\data\voice.log" -RedirectStandardError "E:\Jarvis\data\voice-err.log" -WindowStyle Hidden
+$env:PYTHONIOENCODING = "utf-8"
+$log = "E:\Jarvis\data\voice.log"
+$errLog = "E:\Jarvis\data\voice-err.log"
+Start-Process $venvPy -ArgumentList "listener.py" -WorkingDirectory "E:\Jarvis\backend\voice" -RedirectStandardOutput $log -RedirectStandardError $errLog -WindowStyle Hidden
 Write-Output "VOICE-LISTENER-STARTED"
