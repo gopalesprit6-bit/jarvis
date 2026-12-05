@@ -3,3 +3,5 @@ __pycache__/
 *.pyc
 .env
 .venv/
+backend/agent-base/logs/
+backend/agent-base/workspace/

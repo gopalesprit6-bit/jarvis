@@ -1,0 +1,4 @@
+Personal AI Agent - Windows installer
+Installing in: C:\Users\gopal\Documents\PersonalAIAgent
+
+... was unexpected at this time.
