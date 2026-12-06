@@ -1,10 +1,10 @@
-import os
+﻿import os
 import sys
 import time
 import numpy as np
 import sounddevice as sd
 
-BASE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(BASE, "backend", "voice"))
 import voiceprint
 
@@ -31,3 +31,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
