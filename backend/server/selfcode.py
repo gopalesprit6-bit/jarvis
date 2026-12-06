@@ -4,8 +4,8 @@ How it works: queue a feature description, Jarvis asks its own brain
 (Ollama first, Groq fallback) for the code as JSON, writes new files or
 small anchor edits, compile checks and import checks every changed file,
 runs the Phase 6 test harness when voice mode allows it, and only then
-commits and pushes to main. Any failure discards every change so the
-working tree stays clean.
+commits and pushes to main. Any failure discards every change the job
+made, so the working tree stays clean.
 
 Endpoints: POST /api/self-code queues a feature, GET /api/self-code/status
 shows jobs, POST /api/self-code/run-queued starts the next queued job.
@@ -18,6 +18,8 @@ is built in v1 on purpose, keep the loop explicit.
 Safety rules, hard coded in v1: never touch data/ (memory log, vault,
 voiceprint, settings), never touch .env, never edit selfcode.py or
 selfupdate.py, compile check before commit, push only after tests pass.
+A job refuses only when the plan would overwrite a file that already has
+uncommitted changes; other dirty files are logged and left alone.
 """
 import json
 import os
@@ -218,10 +220,29 @@ def _check_path(rel):
     return p
 
 
-def _apply(plan):
-    changed = []
-    created = []
-    originals = {}
+def _check_conflicts(plan):
+    wanted = set()
+    for item in (plan.get("files", []) or []) + (plan.get("edits", []) or []):
+        try:
+            wanted.add(_check_path(item.get("path", "")))
+        except Exception:
+            pass
+    r = selfupdate._run([GIT, "status", "--porcelain"], cwd=BASE, timeout=30)
+    dirty = []
+    for line in (r["out"] or "").splitlines():
+        if line and not line.startswith("??"):
+            dirty.append(line[3:].strip().replace("\\", "/"))
+    clash = sorted(set(dirty) & wanted)
+    if clash:
+        raise ValueError("working tree has uncommitted changes to " + ", ".join(clash) + " - refusing to overwrite")
+    if dirty:
+        _log("DIRTY-NONCONFLICT " + ", ".join(dirty))
+
+
+def _apply(plan, state):
+    changed = state["changed"]
+    created = state["created"]
+    originals = state["originals"]
     files = plan.get("files", []) or []
     edits = plan.get("edits", []) or []
     for item in files:
@@ -253,7 +274,7 @@ def _apply(plan):
         with open(full, "w", encoding="utf-8") as f:
             f.write(current.replace(anchor, replacement, 1))
         changed.append(full)
-    return {"changed": changed, "created": created, "originals": originals}
+    return state
 
 
 def _rollback(state):
@@ -323,16 +344,16 @@ def _commit_push(files, description):
     rels = []
     for full in files:
         rels.append(os.path.relpath(full, BASE).replace(os.sep, "/"))
-    r = selfupdate._run([GIT, "add"] + rels, timeout=60)
+    r = selfupdate._run([GIT, "add"] + rels, cwd=BASE, timeout=60)
     if not r["ok"]:
         raise RuntimeError("git add failed: " + r["err"][:200])
     msg = "selfcode: " + _slug(description)
-    r = selfupdate._run([GIT, "commit", "-m", msg], timeout=60)
+    r = selfupdate._run([GIT, "commit", "-m", msg], cwd=BASE, timeout=60)
     if not r["ok"]:
         raise RuntimeError("git commit failed: " + r["err"][:200])
-    r = selfupdate._run([GIT, "rev-parse", "HEAD"], timeout=30)
+    r = selfupdate._run([GIT, "rev-parse", "HEAD"], cwd=BASE, timeout=30)
     head = r["out"].strip()
-    r = selfupdate._run([GIT, "push", "origin", "main"], timeout=120)
+    r = selfupdate._run([GIT, "push", "origin", "main"], cwd=BASE, timeout=120)
     if not r["ok"]:
         raise RuntimeError("git push failed: " + r["err"][:200])
     return head
@@ -350,18 +371,16 @@ def add_feature(description):
             f.write(description)
     except Exception as e:
         return {"ok": False, "error": "cannot create running flag: " + str(e)}
-    state = None
     try:
-        r = selfupdate._run([GIT, "status", "--porcelain"], timeout=30)
-        if r["out"].strip():
-            return {"ok": False, "error": "working tree is dirty, refusing to start: " + r["out"][:200]}
         last_error = ""
         for attempt in (1, 2):
+            state = {"changed": [], "created": [], "originals": {}}
             try:
                 reply, model = _ask_brain(_build_prompt(description, last_error))
                 plan = _parse_reply(reply)
                 _log("PLAN model=" + model + " files=" + str(len(plan.get("files", []) or [])) + " edits=" + str(len(plan.get("edits", []) or [])))
-                state = _apply(plan)
+                _check_conflicts(plan)
+                state = _apply(plan, state)
                 _compile_check(state["changed"])
                 test_result = _run_tests()
                 head = _commit_push(state["changed"], description)
@@ -370,9 +389,7 @@ def add_feature(description):
             except Exception as e:
                 last_error = str(e)[:500]
                 _log("ATTEMPT-" + str(attempt) + "-FAILED " + last_error)
-                if state is not None:
-                    _rollback(state)
-                    state = None
+                _rollback(state)
         return {"ok": False, "error": "gave up after 2 attempts: " + last_error}
     finally:
         try:
