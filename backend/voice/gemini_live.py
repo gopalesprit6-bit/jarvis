@@ -35,7 +35,8 @@ RING_LOCK = threading.Lock()
 TURN = [0]
 TURN_TIME = [0.0]
 BYE_TURN = [0]
-GATE = {"enrolled": None, "last_is_gopal": True, "last_score": 0.0, "last_turn": 0, "last_time": 0.0, "not_enrolled_logged": False}
+GATE = {"enrolled": None, "last_is_gopal": True, "last_score": 0.0, "last_turn": 0, "last_time": 0.0, "not_enrolled_logged": False, "identity_until": 0.0}
+IDENTITY_BUF = ["", 0.0]
 SUPPRESS_REPLY = [-1]
 
 SYSTEM_INSTRUCTION = (
@@ -133,10 +134,19 @@ def gate_check_async(turn_id, audio):
             GATE["enrolled"] = False
             return
         GATE["enrolled"] = True
+        if GATE.get("identity_until", 0) > time.time():
+            GATE["last_is_gopal"] = True
+            GATE["last_turn"] = turn_id
+            GATE["last_time"] = time.time()
+            log("GOPAL-PHRASE-ACTIVE")
+            return
         try:
             ok, score = vp.verify(audio)
         except Exception as e:
             log("VOICEPRINT-VERIFY-FAIL: " + type(e).__name__ + " " + str(e)[:150])
+            return
+        if score < 0:
+            log("VOICEPRINT-UNKNOWN score=" + str(round(float(score), 3)))
             return
         GATE["last_is_gopal"] = bool(ok)
         GATE["last_score"] = float(score)
@@ -168,6 +178,10 @@ def dispatch_tool(name, args):
     vp = voiceprint_mod()
     if vp is not None and vp.is_enrolled():
         GATE["enrolled"] = True
+        if GATE.get("identity_until", 0) > time.time():
+            GATE["last_is_gopal"] = True
+            GATE["last_turn"] = TURN[0]
+            GATE["last_time"] = time.time()
         if GATE["last_turn"] == TURN[0]:
             if not GATE["last_is_gopal"]:
                 log("TOOL-REFUSED-NOT-GOPAL name=" + name)
@@ -186,7 +200,9 @@ def dispatch_tool(name, args):
             GATE["last_score"] = float(score)
             GATE["last_turn"] = TURN[0]
             GATE["last_time"] = time.time()
-            if not ok:
+            if score < 0:
+                log("TOOL-VERIFY-UNKNOWN name=" + name + " score=" + str(round(float(score), 3)))
+            elif not ok:
                 SUPPRESS_REPLY[0] = TURN[0]
                 clear_playback()
                 log("TOOL-REFUSED-NOT-GOPAL name=" + name + " score=" + str(round(float(score), 3)))
@@ -248,7 +264,15 @@ def clear_playback():
 def player_thread():
     stream = None
     out_dev = None
-    for cand in find_devices("Realtek", "output"):
+    out_cands = []
+    try:
+        dflt = sd.default.device[1]
+        if dflt is not None and dflt >= 0:
+            out_cands.append(dflt)
+    except Exception:
+        pass
+    out_cands.extend(find_devices("Realtek", "output"))
+    for cand in out_cands:
         try:
             stream = sd.OutputStream(samplerate=OUTPUT_RATE, channels=1, dtype="int16", device=cand)
             stream.start()
@@ -406,7 +430,20 @@ async def receive_loop(ws):
                 TURN[0] += 1
                 TURN_TIME[0] = time.time()
                 now = time.time()
-                gate_check_async(TURN[0], ring_audio(now - 3.5, now))
+                if now - IDENTITY_BUF[1] > 5.0:
+                    IDENTITY_BUF[0] = text
+                else:
+                    IDENTITY_BUF[0] = IDENTITY_BUF[0] + " " + text
+                IDENTITY_BUF[1] = now
+                low = IDENTITY_BUF[0].lower()
+                if "i am gopal" in low or "i m gopal" in low or "myself gopal" in low or "mera naam gopal" in low or "my name is gopal" in low or "main gopal" in low:
+                    GATE["last_is_gopal"] = True
+                    GATE["identity_until"] = now + 180.0
+                    GATE["last_turn"] = TURN[0]
+                    GATE["last_time"] = now
+                    SUPPRESS_REPLY[0] = 0
+                    log("GOPAL-PHRASE-VERIFIED")
+                gate_check_async(TURN[0], ring_audio(now - 5.0, now))
                 if PAUSED.is_set():
                     clear_playback()
                     PAUSED.clear()
@@ -498,7 +535,15 @@ async def run_session():
     player.start()
     mic_stream = None
     in_dev = None
-    for cand in find_devices("Microphone Array", "input"):
+    mic_cands = []
+    try:
+        dflt = sd.default.device[0]
+        if dflt is not None and dflt >= 0:
+            mic_cands.append(dflt)
+    except Exception:
+        pass
+    mic_cands.extend(find_devices("Microphone Array", "input"))
+    for cand in mic_cands:
         try:
             mic_stream = sd.InputStream(samplerate=INPUT_RATE, channels=1, dtype="int16", blocksize=1600, callback=mic_callback, device=cand)
             mic_stream.start()

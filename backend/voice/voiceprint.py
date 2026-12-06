@@ -129,6 +129,6 @@ def verify(audio, path=DEFAULT_PATH):
     try:
         vec = embed(audio)
     except ValueError:
-        return False, 0.0
+        return False, -2.0
     score = float(np.dot(ref, vec))
     return bool(score >= _threshold(path)), score
