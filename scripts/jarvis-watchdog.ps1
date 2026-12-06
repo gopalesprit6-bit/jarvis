@@ -24,10 +24,20 @@ while ($true) {
             $failures = 0
         }
     }
-    $listeners = Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" | Where-Object { $_.CommandLine -like "*listener.py*" }
-    if (-not $listeners) {
-        powershell -ExecutionPolicy Bypass -File E:\Jarvis\scripts\start-voice.ps1
-        Write-WatchLog "LISTENER-RESTARTED"
+    $mode = "listener"
+    try { $mode = (Get-Content "E:\Jarvis\data\voice-mode.json" -Raw | ConvertFrom-Json).mode } catch { $mode = "listener" }
+    if ($mode -eq "live") {
+        $live = Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" | Where-Object { $_.CommandLine -like "*gemini_live.py*" -and $_.ProcessId -ne $PID }
+        if (-not $live) {
+            powershell -ExecutionPolicy Bypass -File E:\Jarvis\scripts\start-gemini-live.ps1
+            Write-WatchLog "LIVE-RESTARTED"
+        }
+    } else {
+        $listeners = Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" | Where-Object { $_.CommandLine -like "*listener.py*" -and $_.ProcessId -ne $PID }
+        if (-not $listeners) {
+            powershell -ExecutionPolicy Bypass -File E:\Jarvis\scripts\start-voice.ps1
+            Write-WatchLog "LISTENER-RESTARTED"
+        }
     }
     Start-Sleep -Seconds 60
 }

@@ -40,6 +40,14 @@ def mic_on():
         return True
 
 
+def voice_mode():
+    try:
+        with open(os.path.join(BASE, "data", "voice-mode.json"), "r", encoding="utf-8") as f:
+            return json.load(f).get("mode", "listener")
+    except Exception:
+        return "listener"
+
+
 def transcribe(model, audio):
     segments, _ = model.transcribe(audio.flatten(), beam_size=1)
     return " ".join([s.text for s in segments]).strip()
@@ -166,6 +174,9 @@ def main():
         if not mic_on():
             time.sleep(5)
             continue
+        if voice_mode() == "live":
+            log("VOICE-MODE-LIVE-EXIT")
+            return
         if awake_until and time.time() > awake_until:
             awake_until = 0
             log("AWAKE-MODE-OFF")
@@ -219,4 +230,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
