@@ -7,11 +7,11 @@ import urllib.request
 def _decode(data):
     if isinstance(data, str):
         return data
-    for enc in ("utf-16", "utf-8"):
+    if data.startswith(b"\xff\xfe") or data.startswith(b"\xfe\xff") or b"\x00" in data:
         try:
-            return data.decode(enc)
+            return data.decode("utf-16")
         except Exception:
-            continue
+            pass
     return data.decode("utf-8", "replace")
 
 
@@ -34,9 +34,10 @@ def run_windows(command, timeout=30):
 
 
 def run_kali(command, timeout=30):
+    wrapped = "cd " + chr(34) + "$HOME" + chr(34) + "; " + command
     try:
         proc = subprocess.run(
-            ["wsl", "-d", "kali-linux", "-u", "kali", "bash", "-c", command],
+            ["wsl", "-d", "kali-linux", "-u", "kali", "bash", "-c", wrapped],
             capture_output=True, timeout=timeout,
         )
         return {
@@ -88,3 +89,4 @@ def chrome_tabs():
         return {"ok": True, "tabs": tabs, "count": len(tabs)}
     except Exception as e:
         return {"ok": False, "tabs": [], "count": 0, "error": "Chrome debugging port 9222 is not open: " + str(e)}
+
