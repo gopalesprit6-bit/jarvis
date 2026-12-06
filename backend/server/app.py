@@ -6,6 +6,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 import access
 import containers
+import device
 import brain
 import commands
 import phone_setup
@@ -122,3 +123,34 @@ def unblock_app_api(body: AppIn):
 @app.get("/api/containers")
 def get_containers_api():
     return containers.get_containers()
+
+
+class DeviceRunIn(BaseModel):
+    target: str
+    command: str
+
+
+class VSCodeIn(BaseModel):
+    path: str
+
+
+@app.post("/api/device/run")
+def device_run(body: DeviceRunIn):
+    if body.target == "kali":
+        return device.run_kali(body.command)
+    return device.run_windows(body.command)
+
+
+@app.get("/api/device/kali-status")
+def device_kali_status():
+    return device.kali_status()
+
+
+@app.post("/api/device/vscode")
+def device_vscode(body: VSCodeIn):
+    return device.open_vscode(body.path)
+
+
+@app.get("/api/device/chrome-tabs")
+def device_chrome_tabs():
+    return device.chrome_tabs()
