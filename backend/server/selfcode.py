@@ -271,6 +271,14 @@ def _apply(plan, state):
     files = plan.get("files", []) or []
     edits = plan.get("edits", []) or []
     deletes = plan.get("delete", []) or []
+    written = set()
+    for item in files:
+        written.add((item.get("path", "") or "").replace(chr(92), "/").strip())
+    for item in edits:
+        written.add((item.get("path", "") or "").replace(chr(92), "/").strip())
+    clash = written & set((d or "").replace(chr(92), "/").strip() for d in deletes)
+    if clash:
+        raise ValueError("path in both write and delete: " + ", ".join(sorted(clash)))
     for item in files:
         path = _check_path(item.get("path", ""))
         content = item.get("content", "")
@@ -346,6 +354,15 @@ def _compile_check(changed):
         want = full.replace("\\", "/").lower()
         if got != want:
             raise RuntimeError("import check for " + mod + " loaded the wrong file: " + (r["out"] or "").strip()[:150])
+    for mod in ("app", "commands"):
+        full = os.path.join(SERVER_DIR, mod + ".py")
+        r = selfupdate._run([py, "-c", "import " + mod + "; print(" + mod + ".__file__)"], cwd=SERVER_DIR, timeout=60)
+        if not r["ok"]:
+            raise RuntimeError("entry point import failed for " + mod + ": " + r["err"][:300])
+        got = (r["out"] or "").strip().replace(chr(92), "/").lower()
+        want = full.replace(chr(92), "/").lower()
+        if got != want:
+            raise RuntimeError("entry point import for " + mod + " loaded the wrong file: " + (r["out"] or "").strip()[:150])
 
 
 def _voice_mode():
