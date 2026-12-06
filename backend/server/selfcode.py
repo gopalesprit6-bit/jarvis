@@ -2,10 +2,10 @@
 
 How it works: queue a feature description, Jarvis asks its own brain
 (Ollama first, Groq fallback) for the code as JSON, writes new files or
-small anchor edits, compile checks and import checks every changed file,
-runs the Phase 6 test harness when voice mode allows it, and only then
-commits and pushes to main. Any failure discards every change the job
-made, so the working tree stays clean.
+small anchor edits (or deletes a bad file), compile checks and import
+checks every changed file, runs the Phase 6 test harness when voice mode
+allows it, and only then commits and pushes to main. Any failure discards
+every change the job made, so the working tree stays clean.
 
 Endpoints: POST /api/self-code queues a feature, GET /api/self-code/status
 shows jobs, POST /api/self-code/run-queued starts the next queued job.
@@ -20,6 +20,8 @@ voiceprint, settings), never touch .env, never edit selfcode.py or
 selfupdate.py, compile check before commit, push only after tests pass.
 A job refuses only when the plan would overwrite a file that already has
 uncommitted changes; other dirty files are logged and left alone.
+The import check verifies the loaded module file really is the changed
+file, so a new module that shadows a stdlib name can never pass.
 """
 import json
 import os
@@ -181,10 +183,15 @@ def _build_prompt(description, extra):
         "Rules: new code goes in backend/server/ as .py files. Small features only. "
         "Never touch data/, .env, backend/server/selfcode.py, backend/server/selfupdate.py. "
         "No new pip dependencies. Python 3.12, double quotes for strings. "
+        "A new module alone does nothing: wire it into app.py with an edit (import + route) and into commands.py with an edit (chat branch), or the feature does not exist. "
+        "Never name a module the same as a Python stdlib module (time, json, os, sys, datetime, random). "
+        "Use zoneinfo from the stdlib for timezones, never pytz (not installed). "
+        "New modules must be importable standalone: no undefined names, no input() calls, no top-level code that blocks. "
         "JSON shape: {\"files\": [{\"path\": \"backend/server/<name>.py\", \"content\": \"<full file>\"}], "
         "\"edits\": [{\"path\": \"backend/server/app.py\", \"anchor\": \"<exact text from the file, must occur exactly once>\", \"replacement\": \"<new text>\"}], "
+        "\"delete\": [\"backend/server/<old>.py\"], "
         "\"note\": \"<one line>\"}. "
-        "Use files for brand new files and edits for changes to existing files. "
+        "Use files for brand new files, edits for changes to existing files, delete only to remove a bad file this feature replaces. "
         "Keep it minimal: one new module at most, plus the smallest edits needed to wire it in. "
         + (("\nPrevious attempt failed: " + extra + "\nFix the problem and try again.") if extra else "") +
         "\nCurrent backend/server/app.py:\n" + app_code +
@@ -227,6 +234,11 @@ def _check_conflicts(plan):
             wanted.add(_check_path(item.get("path", "")))
         except Exception:
             pass
+    for rel in plan.get("delete", []) or []:
+        try:
+            wanted.add(_check_path(rel))
+        except Exception:
+            pass
     r = selfupdate._run([GIT, "status", "--porcelain"], cwd=BASE, timeout=30)
     dirty = []
     for line in (r["out"] or "").splitlines():
@@ -245,6 +257,7 @@ def _apply(plan, state):
     originals = state["originals"]
     files = plan.get("files", []) or []
     edits = plan.get("edits", []) or []
+    deletes = plan.get("delete", []) or []
     for item in files:
         path = _check_path(item.get("path", ""))
         content = item.get("content", "")
@@ -274,6 +287,15 @@ def _apply(plan, state):
         with open(full, "w", encoding="utf-8") as f:
             f.write(current.replace(anchor, replacement, 1))
         changed.append(full)
+    for rel in deletes:
+        path = _check_path(rel)
+        full = os.path.join(BASE, *path.split("/"))
+        if not os.path.exists(full):
+            raise ValueError("delete target missing: " + path)
+        if full not in originals:
+            originals[full] = _read_text(full)
+        os.remove(full)
+        changed.append(full)
     return state
 
 
@@ -295,14 +317,22 @@ def _rollback(state):
 def _compile_check(changed):
     py = VENV_PYTHON if os.path.exists(VENV_PYTHON) else sys.executable
     for full in changed:
+        if not os.path.exists(full):
+            continue
         r = selfupdate._run([py, "-m", "py_compile", full], cwd=SERVER_DIR, timeout=60)
         if not r["ok"]:
             raise RuntimeError("py_compile failed for " + os.path.basename(full) + ": " + r["err"][:300])
     for full in changed:
+        if not os.path.exists(full):
+            continue
         mod = os.path.splitext(os.path.basename(full))[0]
-        r = selfupdate._run([py, "-c", "import " + mod], cwd=SERVER_DIR, timeout=60)
+        r = selfupdate._run([py, "-c", "import " + mod + "; print(" + mod + ".__file__)"], cwd=SERVER_DIR, timeout=60)
         if not r["ok"]:
             raise RuntimeError("import failed for " + mod + ": " + r["err"][:300])
+        got = (r["out"] or "").strip().replace("\\", "/").lower()
+        want = full.replace("\\", "/").lower()
+        if got != want:
+            raise RuntimeError("import check for " + mod + " loaded the wrong file: " + (r["out"] or "").strip()[:150])
 
 
 def _voice_mode():
