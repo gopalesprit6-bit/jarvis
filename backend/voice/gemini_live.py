@@ -27,7 +27,8 @@ BYE_WORDS = ["bye", "alvida", "goodbye"]
 STOP = threading.Event()
 END_BYE = threading.Event()
 PLAY_QUEUE = queue.Queue()
-MIC_QUEUE = queue.Queue()
+MIC_QUEUE = queue.Queue(maxsize=20)
+BACKLOG_DROPS = [0]
 PAUSED = threading.Event()
 INTERRUPTED_AT = [0.0]
 RING = collections.deque()
@@ -193,10 +194,6 @@ def jarvis_get(path):
 
 def dispatch_tool(name, args):
     args = args or {}
-    if name in ("jarvis_action", "device_run", "learn_skill") and not OVER_SEEN[0]:
-        return {"error": "The user has not said over yet. Say nothing and wait for the user to finish, then call the tool again with the full command."}
-    if name in ("jarvis_action", "device_run", "learn_skill"):
-        OVER_SEEN[0] = False
     vp = voiceprint_mod()
     if vp is not None and vp.is_enrolled():
         GATE["enrolled"] = True
@@ -376,14 +373,27 @@ def mic_callback(indata, frames, time_info, status):
     if status:
         log("MIC-STATUS: " + str(status)[:100])
     data = bytes(indata)
-    MIC_QUEUE.put(data)
+    try:
+        MIC_QUEUE.put_nowait(data)
+    except queue.Full:
+        BACKLOG_DROPS[0] += 1
+        try:
+            MIC_QUEUE.get_nowait()
+        except queue.Empty:
+            pass
+        try:
+            MIC_QUEUE.put_nowait(data)
+        except queue.Full:
+            pass
+        if BACKLOG_DROPS[0] % 50 == 1:
+            log("MIC-BACKLOG-DROP total=" + str(BACKLOG_DROPS[0]))
     ring_push(data)
     MIC_CHUNKS[0] += 1
     if MIC_CHUNKS[0] % 50 == 0:
         try:
             import numpy as _np
             rms = float(_np.sqrt(_np.mean(_np.asarray(indata, dtype="float32") ** 2))) / 32768.0
-            log("MIC-LEVEL: rms=" + str(round(rms, 4)))
+            log("MIC-LEVEL: rms=" + str(round(rms, 4)) + " q=" + str(MIC_QUEUE.qsize()))
         except Exception:
             pass
 
@@ -530,7 +540,7 @@ async def run_once(key, attempt):
         }
     }
     try:
-        async with websockets.connect(url, max_size=10 * 1024 * 1024) as ws:
+        async with websockets.connect(url, max_size=10 * 1024 * 1024, open_timeout=20, close_timeout=5) as ws:
             log("SESSION-CONNECTED model=" + MODEL + " attempt=" + str(attempt))
             await ws.send(json.dumps(setup))
             log("SETUP-SENT")
