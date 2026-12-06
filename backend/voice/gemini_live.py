@@ -1,4 +1,4 @@
-import asyncio
+﻿import asyncio
 import base64
 import json
 import os
@@ -144,7 +144,9 @@ def clear_playback():
 
 def player_thread():
     try:
-        stream = sd.OutputStream(samplerate=OUTPUT_RATE, channels=1, dtype="int16")
+        out_dev = find_device("Realtek", "output")
+        stream = sd.OutputStream(samplerate=OUTPUT_RATE, channels=1, dtype="int16", device=out_dev)
+        log("OUTPUT-DEVICE: " + (sd.query_devices()[out_dev]["name"] if out_dev is not None else "default"))
         stream.start()
     except Exception as e:
         log("PLAYER-START-FAIL: " + type(e).__name__ + " " + str(e)[:200])
@@ -167,6 +169,18 @@ def player_thread():
         pass
     log("PLAYER-STOPPED")
 
+
+def find_device(name_part, kind):
+    try:
+        for i, d in enumerate(sd.query_devices()):
+            if name_part.lower() in d["name"].lower():
+                if kind == "input" and d["max_input_channels"] > 0:
+                    return i
+                if kind == "output" and d["max_output_channels"] > 0:
+                    return i
+    except Exception:
+        pass
+    return None
 
 def mic_callback(indata, frames, time_info, status):
     if status:
@@ -317,7 +331,9 @@ async def run_session():
     player = threading.Thread(target=player_thread, daemon=True)
     player.start()
     try:
-        mic_stream = sd.InputStream(samplerate=INPUT_RATE, channels=1, dtype="int16", blocksize=1600, callback=mic_callback)
+        in_dev = find_device("Microphone Array", "input")
+        mic_stream = sd.InputStream(samplerate=INPUT_RATE, channels=1, dtype="int16", blocksize=1600, callback=mic_callback, device=in_dev)
+        log("MIC-DEVICE: " + (sd.query_devices()[in_dev]["name"] if in_dev is not None else "default"))
         mic_stream.start()
         log("MIC-STARTED")
     except Exception as e:
@@ -356,3 +372,4 @@ async def run_session():
 
 if __name__ == "__main__":
     asyncio.run(run_session())
+
