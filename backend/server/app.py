@@ -216,3 +216,7 @@ def self_code_status_api():
 @app.post("/api/self-code/run-queued")
 def self_code_run_api():
     return selfcode.run_queued()
+
+@app.get("/api/time")
+def get_time():
+    return timeutil.now_ist()

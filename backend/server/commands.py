@@ -2,6 +2,7 @@ import os
 import device
 import phone_setup
 import settings
+import timeutil
 
 
 def _base_dir():
@@ -97,6 +98,9 @@ def handle_command(message):
             return "Phone setup done."
         detail = result.get("error") if isinstance(result, dict) else str(result)
         return "Phone setup could not finish: " + str(detail)
+    if any(phrase in text for phrase in ("what time is it", "what's the time", "time", "samay", "kya samay hua", "abhi kitna baje")):
+        now = timeutil.now_ist()
+        return f"Current IST time is {now['time']} on {now['date']} ({now['timezone']})."
     if text.startswith("learn ") or "seekh lo" in text:
         import learn
         if text.startswith("learn "):
