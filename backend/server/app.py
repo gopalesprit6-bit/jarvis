@@ -15,6 +15,7 @@ import memory
 import settings
 import selfupdate
 import selfcode
+import timeutil
 
 load_dotenv()
 app = FastAPI(title="Jarvis")
