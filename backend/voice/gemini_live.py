@@ -306,6 +306,8 @@ def find_devices(name_part, kind):
                 api_name = apis[d["hostapi"]]["name"]
             except Exception:
                 api_name = ""
+            if "WDM-KS" in api_name or "WASAPI" in api_name:
+                continue
             if "MME" in api_name:
                 score = 2
             elif "DirectSound" in api_name:
@@ -502,7 +504,8 @@ async def run_session():
             mic_stream.start()
             in_dev = cand
             break
-        except Exception:
+        except Exception as e:
+            log("MIC-CANDIDATE-FAIL dev=" + str(cand) + " " + type(e).__name__ + " " + str(e)[:150])
             continue
     if mic_stream is None:
         try:
@@ -517,18 +520,17 @@ async def run_session():
     log("MIC-STARTED")
     outcome = "ended"
     attempt = 0
-    while attempt < 5:
+    while True:
         attempt += 1
         clear_playback()
         outcome = await run_once(key, attempt)
         if END_BYE.is_set():
             outcome = "bye"
             break
-        if attempt < 5:
-            log("SESSION-RECONNECT attempt=" + str(attempt + 1))
-            await asyncio.sleep(3)
-            STOP.clear()
-            END_BYE.clear()
+        log("SESSION-RECONNECT attempt=" + str(attempt + 1))
+        await asyncio.sleep(3)
+        STOP.clear()
+        END_BYE.clear()
     STOP.set()
     try:
         mic_stream.stop()
