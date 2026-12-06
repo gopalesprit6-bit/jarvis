@@ -19,6 +19,11 @@ def log_turn(user_message, jarvis_reply, model):
     entry = {"time": datetime.now().isoformat(), "user": user_message, "jarvis": jarvis_reply, "model": model}
     with open(path, "a", encoding="utf-8") as f:
         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    try:
+        import containers
+        containers.sort_turn(user_message, jarvis_reply)
+    except Exception:
+        pass
     return path
 
 
@@ -60,3 +65,4 @@ def delete_range(start_iso, end_iso):
             for line in kept:
                 f.write(line + "\n")
     return deleted
+

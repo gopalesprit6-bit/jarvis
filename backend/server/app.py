@@ -5,6 +5,7 @@ from fastapi import FastAPI, File, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 import access
+import containers
 import brain
 import commands
 import phone_setup
@@ -117,3 +118,7 @@ def block_app_api(body: AppIn):
 def unblock_app_api(body: AppIn):
     return {"blocked_apps": access.unblock_app(body.app)}
 
+
+@app.get("/api/containers")
+def get_containers_api():
+    return containers.get_containers()
