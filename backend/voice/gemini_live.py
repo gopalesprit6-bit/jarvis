@@ -26,6 +26,8 @@ STOP = threading.Event()
 END_BYE = threading.Event()
 PLAY_QUEUE = queue.Queue()
 MIC_QUEUE = queue.Queue()
+PAUSED = threading.Event()
+INTERRUPTED_AT = [0.0]
 
 SYSTEM_INSTRUCTION = (
     "You are Jarvis, the personal assistant of Gopal, talking on a phone call. "
@@ -163,6 +165,13 @@ def player_thread():
     log("OUTPUT-DEVICE: " + (sd.query_devices()[out_dev]["name"] if out_dev is not None else "default"))
     log("PLAYER-STARTED")
     while not STOP.is_set():
+        if PAUSED.is_set():
+            if time.time() - INTERRUPTED_AT[0] > 1.5:
+                PAUSED.clear()
+                log("INTERRUPTED-FALSE-ALARM-RESUME")
+            else:
+                time.sleep(0.1)
+                continue
         try:
             chunk = PLAY_QUEUE.get(timeout=0.2)
         except queue.Empty:
@@ -268,8 +277,9 @@ async def receive_loop(ws):
         sc = msg.get("serverContent")
         if sc is not None:
             if sc.get("interrupted"):
-                log("INTERRUPTED")
-                clear_playback()
+                PAUSED.set()
+                INTERRUPTED_AT[0] = time.time()
+                log("INTERRUPTED-PAUSED")
             turn = sc.get("modelTurn")
             if turn:
                 for part in turn.get("parts", []):
@@ -286,6 +296,10 @@ async def receive_loop(ws):
             if it and it.get("text"):
                 text = it["text"]
                 log("USER-SAID: " + text[:200])
+                if PAUSED.is_set():
+                    clear_playback()
+                    PAUSED.clear()
+                    log("INTERRUPTED-CONFIRMED")
                 words = text.lower().split()
                 if any(w in words for w in BYE_WORDS) or "good bye" in text.lower():
                     log("BYE-HEARD")
@@ -422,6 +436,8 @@ async def run_session():
 
 if __name__ == "__main__":
     asyncio.run(run_session())
+
+
 
 
 
