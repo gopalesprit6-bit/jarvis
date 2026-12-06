@@ -1,4 +1,4 @@
-﻿import json
+import json
 import os
 from datetime import datetime
 
@@ -40,9 +40,16 @@ def read_day(day):
     return entries
 
 
+def _parse_time(value):
+    t = datetime.fromisoformat(value)
+    if t.tzinfo is not None:
+        t = t.replace(tzinfo=None)
+    return t
+
+
 def delete_range(start_iso, end_iso):
-    start = datetime.fromisoformat(start_iso)
-    end = datetime.fromisoformat(end_iso)
+    start = _parse_time(start_iso)
+    end = _parse_time(end_iso)
     deleted = 0
     folder = log_folder()
     for name in os.listdir(folder):
@@ -56,7 +63,11 @@ def delete_range(start_iso, end_iso):
                 if not line:
                     continue
                 entry = json.loads(line)
-                t = datetime.fromisoformat(entry["time"])
+                try:
+                    t = _parse_time(entry["time"])
+                except Exception:
+                    kept.append(line)
+                    continue
                 if start <= t < end:
                     deleted += 1
                 else:
@@ -65,4 +76,3 @@ def delete_range(start_iso, end_iso):
             for line in kept:
                 f.write(line + "\n")
     return deleted
-
