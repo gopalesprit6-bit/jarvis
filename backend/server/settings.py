@@ -12,7 +12,7 @@ def settings_path():
     return os.path.join(folder, "settings.json")
 
 
-DEFAULTS = {"screen_viewing": True, "camera": True, "mic": True, "blocked_apps": []}
+DEFAULTS = {"screen_viewing": True, "camera": False, "mic": True, "blocked_apps": []}
 BOOL_KEYS = ["screen_viewing", "camera", "mic"]
 
 
@@ -37,4 +37,5 @@ def set_settings(patch):
     with open(settings_path(), "w", encoding="utf-8-sig") as f:
         json.dump(current, f, indent=2)
     return current
+
 
