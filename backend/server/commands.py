@@ -34,4 +34,20 @@ def handle_command(message):
             return "Phone setup done."
         detail = result.get("error") if isinstance(result, dict) else str(result)
         return "Phone setup could not finish: " + str(detail)
+    if text.startswith("learn ") or "seekh lo" in text:
+        import learn
+        if text.startswith("learn "):
+            topic = message.strip()[len("learn "):].strip()
+        else:
+            topic = message.strip().split("seekh lo", 1)[1].strip()
+            if not topic:
+                topic = message.strip()
+        if not topic:
+            return "Kya seekhna hai, boss? Topic bhi bata do."
+        result = learn.learn_skill(topic)
+        if result.get("ok"):
+            first = result.get("summary", "")
+            return "Yes boss, seekh liya. " + topic + " - saved." + (" " + first if first else "")
+        return "Seekh nahi paya: " + str(result.get("error", "unknown error"))
     return None
+

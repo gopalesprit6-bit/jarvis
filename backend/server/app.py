@@ -9,6 +9,7 @@ import containers
 import device
 import brain
 import commands
+import learn
 import phone_setup
 import memory
 import settings
@@ -176,3 +177,22 @@ def self_heal_api():
 @app.post("/api/self-update")
 def self_update_api():
     return selfupdate.self_update()
+
+
+class LearnIn(BaseModel):
+    topic: str
+
+
+@app.post("/api/learn")
+def learn_api(body: LearnIn):
+    return learn.learn_skill(body.topic)
+
+
+@app.get("/api/skills")
+def skills_api():
+    return {"skills": learn.list_skills()}
+
+
+@app.post("/api/learn/queue")
+def learn_queue_api(body: LearnIn):
+    return learn.queue_learn(body.topic)
