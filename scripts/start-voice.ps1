@@ -2,6 +2,8 @@
 if ($old) { $old | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; Start-Sleep -Seconds 2 }
 $venvPy = "E:\Jarvis\.venv\Scripts\python.exe"
 $env:PYTHONIOENCODING = "utf-8"
+$env:OMP_NUM_THREADS = "1"
+$env:MKL_NUM_THREADS = "1"
 $log = "E:\Jarvis\data\voice.log"
 $errLog = "E:\Jarvis\data\voice-err.log"
 Start-Process $venvPy -ArgumentList "listener.py" -WorkingDirectory "E:\Jarvis\backend\voice" -RedirectStandardOutput $log -RedirectStandardError $errLog -WindowStyle Hidden
