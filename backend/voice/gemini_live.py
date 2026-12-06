@@ -143,14 +143,24 @@ def clear_playback():
 
 
 def player_thread():
-    try:
-        out_dev = find_device("Realtek", "output")
-        stream = sd.OutputStream(samplerate=OUTPUT_RATE, channels=1, dtype="int16", device=out_dev)
-        log("OUTPUT-DEVICE: " + (sd.query_devices()[out_dev]["name"] if out_dev is not None else "default"))
-        stream.start()
-    except Exception as e:
-        log("PLAYER-START-FAIL: " + type(e).__name__ + " " + str(e)[:200])
-        return
+    stream = None
+    out_dev = None
+    for cand in find_devices("Realtek", "output"):
+        try:
+            stream = sd.OutputStream(samplerate=OUTPUT_RATE, channels=1, dtype="int16", device=cand)
+            stream.start()
+            out_dev = cand
+            break
+        except Exception:
+            continue
+    if stream is None:
+        try:
+            stream = sd.OutputStream(samplerate=OUTPUT_RATE, channels=1, dtype="int16")
+            stream.start()
+        except Exception as e:
+            log("PLAYER-START-FAIL: " + type(e).__name__ + " " + str(e)[:200])
+            return
+    log("OUTPUT-DEVICE: " + (sd.query_devices()[out_dev]["name"] if out_dev is not None else "default"))
     log("PLAYER-STARTED")
     while not STOP.is_set():
         try:
@@ -170,22 +180,52 @@ def player_thread():
     log("PLAYER-STOPPED")
 
 
-def find_device(name_part, kind):
+def find_devices(name_part, kind):
     try:
+        apis = sd.query_hostapis()
+        scored = []
         for i, d in enumerate(sd.query_devices()):
-            if name_part.lower() in d["name"].lower():
-                if kind == "input" and d["max_input_channels"] > 0:
-                    return i
-                if kind == "output" and d["max_output_channels"] > 0:
-                    return i
+            if name_part.lower() not in d["name"].lower():
+                continue
+            if kind == "input" and d["max_input_channels"] <= 0:
+                continue
+            if kind == "output" and d["max_output_channels"] <= 0:
+                continue
+            score = 0
+            try:
+                api_name = apis[d["hostapi"]]["name"]
+            except Exception:
+                api_name = ""
+            if "MME" in api_name:
+                score = 2
+            elif "DirectSound" in api_name:
+                score = 1
+            scored.append((score, i))
+        scored.sort(reverse=True)
+        return [i for _, i in scored]
     except Exception:
-        pass
-    return None
+        return []
+
+
+def find_device(name_part, kind):
+    devs = find_devices(name_part, kind)
+    return devs[0] if devs else None
+
+MIC_CHUNKS = [0]
+
 
 def mic_callback(indata, frames, time_info, status):
     if status:
         log("MIC-STATUS: " + str(status)[:100])
     MIC_QUEUE.put(bytes(indata))
+    MIC_CHUNKS[0] += 1
+    if MIC_CHUNKS[0] % 50 == 0:
+        try:
+            import numpy as _np
+            rms = float(_np.sqrt(_np.mean(_np.asarray(indata, dtype="float32") ** 2))) / 32768.0
+            log("MIC-LEVEL: rms=" + str(round(rms, 4)))
+        except Exception:
+            pass
 
 
 async def mic_sender(ws):
@@ -330,17 +370,27 @@ async def run_session():
     END_BYE.clear()
     player = threading.Thread(target=player_thread, daemon=True)
     player.start()
-    try:
-        in_dev = find_device("Microphone Array", "input")
-        mic_stream = sd.InputStream(samplerate=INPUT_RATE, channels=1, dtype="int16", blocksize=1600, callback=mic_callback, device=in_dev)
-        log("MIC-DEVICE: " + (sd.query_devices()[in_dev]["name"] if in_dev is not None else "default"))
-        mic_stream.start()
-        log("MIC-STARTED")
-    except Exception as e:
-        log("MIC-START-FAIL: " + type(e).__name__ + " " + str(e)[:200])
-        STOP.set()
-        player.join(timeout=5)
-        return "mic-fail"
+    mic_stream = None
+    in_dev = None
+    for cand in find_devices("Microphone Array", "input"):
+        try:
+            mic_stream = sd.InputStream(samplerate=INPUT_RATE, channels=1, dtype="int16", blocksize=1600, callback=mic_callback, device=cand)
+            mic_stream.start()
+            in_dev = cand
+            break
+        except Exception:
+            continue
+    if mic_stream is None:
+        try:
+            mic_stream = sd.InputStream(samplerate=INPUT_RATE, channels=1, dtype="int16", blocksize=1600, callback=mic_callback)
+            mic_stream.start()
+        except Exception as e:
+            log("MIC-START-FAIL: " + type(e).__name__ + " " + str(e)[:200])
+            STOP.set()
+            player.join(timeout=5)
+            return "mic-fail"
+    log("MIC-DEVICE: " + (sd.query_devices()[in_dev]["name"] if in_dev is not None else "default"))
+    log("MIC-STARTED")
     outcome = "ended"
     attempt = 0
     while attempt < 5:
@@ -372,4 +422,7 @@ async def run_session():
 
 if __name__ == "__main__":
     asyncio.run(run_session())
+
+
+
 
