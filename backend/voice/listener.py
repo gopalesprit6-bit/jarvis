@@ -1,5 +1,7 @@
 ﻿import json
 import os
+import re
+import threading
 import time
 import numpy as np
 import sounddevice as sd
@@ -11,7 +13,16 @@ BASE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 SERVER = "http://127.0.0.1:8002"
 SAMPLE_RATE = 16000
 CHUNK_SECONDS = 4
+COMMAND_SECONDS = 8
+AWAKE_SECONDS = 60
 WAKE_WORDS = ["hello jarvis", "hey jarvis"]
+STOP_WORDS = ["ruko", "ruk", "wait", "stop", "bas", "chup"]
+BYE_WORDS = ["bye", "alvida", "goodbye"]
+
+MODEL = None
+stop_event = threading.Event()
+speaking_done = threading.Event()
+current_engine = None
 
 
 def log(msg):
@@ -29,11 +40,9 @@ def mic_on():
         return True
 
 
-def speak(text):
-    engine = pyttsx3.init()
-    engine.say(text)
-    engine.runAndWait()
-    engine.stop()
+def transcribe(model, audio):
+    segments, _ = model.transcribe(audio.flatten(), beam_size=1)
+    return " ".join([s.text for s in segments]).strip()
 
 
 def ask_jarvis(message):
@@ -44,36 +53,159 @@ def ask_jarvis(message):
     return data.get("reply", "")
 
 
-def transcribe(model, audio):
-    segments, _ = model.transcribe(audio.flatten(), beam_size=1)
-    return " ".join([s.text for s in segments]).strip()
+def is_stop(text):
+    words = text.lower().split()
+    return any(w in words for w in STOP_WORDS)
+
+
+def is_bye(text):
+    lowered = text.lower()
+    if "good bye" in lowered:
+        return True
+    return any(w in lowered.split() for w in BYE_WORDS)
+
+
+def strip_wake(text):
+    cleaned = text.lower()
+    for w in WAKE_WORDS:
+        cleaned = cleaned.replace(w, " ")
+    return " ".join(cleaned.split())
+
+
+def barge_in_watcher():
+    while not speaking_done.is_set():
+        try:
+            audio = sd.rec(int(2 * SAMPLE_RATE), samplerate=SAMPLE_RATE, channels=1, dtype="float32")
+            sd.wait()
+        except Exception:
+            break
+        if speaking_done.is_set():
+            break
+        try:
+            text = transcribe(MODEL, audio)
+        except Exception:
+            continue
+        if not text:
+            continue
+        log("BARGE-HEARD: " + text)
+        if is_stop(text):
+            log("BARGE-IN-STOP: " + text)
+            stop_event.set()
+            try:
+                if current_engine is not None:
+                    current_engine.stop()
+            except Exception:
+                pass
+            break
+
+
+def speak(text):
+    global current_engine
+    if not text:
+        return
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if s.strip()]
+    if not sentences:
+        sentences = [text]
+    stop_event.clear()
+    speaking_done.clear()
+    engine = pyttsx3.init()
+    current_engine = engine
+    watcher = threading.Thread(target=barge_in_watcher, daemon=True)
+    watcher.start()
+    try:
+        for sentence in sentences:
+            if stop_event.is_set():
+                break
+            engine.say(sentence)
+            engine.runAndWait()
+            if stop_event.is_set():
+                break
+    finally:
+        speaking_done.set()
+        try:
+            engine.stop()
+        except Exception:
+            pass
+        current_engine = None
+        watcher.join(timeout=5)
+
+
+def handle_command(command):
+    log("COMMAND: " + command)
+    try:
+        reply = ask_jarvis(command)
+    except Exception as e:
+        reply = "Sorry boss, server se baat nahi ho payi."
+        log("ASK-ERROR: " + str(e))
+    log("REPLY: " + reply[:200])
+    speak(reply)
+
+
+def record_and_transcribe(seconds):
+    audio = sd.rec(int(seconds * SAMPLE_RATE), samplerate=SAMPLE_RATE, channels=1, dtype="float32")
+    sd.wait()
+    return transcribe(MODEL, audio)
 
 
 def main():
+    global MODEL
     log("VOICE-LISTENER-STARTED")
-    model = WhisperModel("tiny", device="cpu", compute_type="int8")
+    MODEL = WhisperModel("tiny", device="cpu", compute_type="int8")
     log("WHISPER-TINY-LOADED")
+    awake_until = 0
     while True:
         if not mic_on():
             time.sleep(5)
             continue
-        audio = sd.rec(int(CHUNK_SECONDS * SAMPLE_RATE), samplerate=SAMPLE_RATE, channels=1, dtype="float32")
-        sd.wait()
-        text = transcribe(model, audio).lower()
+        if awake_until and time.time() > awake_until:
+            awake_until = 0
+            log("AWAKE-MODE-OFF")
+        awake = awake_until > 0
+        seconds = COMMAND_SECONDS if awake else CHUNK_SECONDS
+        text = record_and_transcribe(seconds).lower()
         if not text:
             continue
         log("HEARD: " + text)
+        if awake:
+            cmd = strip_wake(text)
+            if is_bye(cmd):
+                awake_until = 0
+                log("AWAKE-MODE-OFF")
+                speak("Theek hai, boss.")
+                continue
+            if not cmd:
+                speak("Yes boss.")
+                awake_until = time.time() + AWAKE_SECONDS
+                continue
+            handle_command(cmd)
+            awake_until = time.time() + AWAKE_SECONDS
+            continue
         if any(w in text for w in WAKE_WORDS):
             log("WAKE-WORD-DETECTED")
+            rest = strip_wake(text)
             speak("Yes boss.")
-            audio2 = sd.rec(int(8 * SAMPLE_RATE), samplerate=SAMPLE_RATE, channels=1, dtype="float32")
-            sd.wait()
-            command = transcribe(model, audio2)
+            awake_until = time.time() + AWAKE_SECONDS
+            log("AWAKE-MODE-ON")
+            if rest:
+                if is_bye(rest):
+                    awake_until = 0
+                    log("AWAKE-MODE-OFF")
+                    speak("Theek hai, boss.")
+                    continue
+                handle_command(rest)
+                awake_until = time.time() + AWAKE_SECONDS
+                continue
+            command = record_and_transcribe(COMMAND_SECONDS)
             if command:
-                log("COMMAND: " + command)
-                reply = ask_jarvis(command)
-                log("REPLY: " + reply[:200])
-                speak(reply)
+                cmd = strip_wake(command.lower())
+                if is_bye(cmd):
+                    awake_until = 0
+                    log("AWAKE-MODE-OFF")
+                    speak("Theek hai, boss.")
+                    continue
+                if cmd:
+                    handle_command(cmd)
+                    awake_until = time.time() + AWAKE_SECONDS
 
 
 if __name__ == "__main__":

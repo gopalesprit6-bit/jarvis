@@ -1,10 +1,73 @@
 ﻿import os
+import device
 import phone_setup
 import settings
 
 
 def _base_dir():
     return os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+APPS = {
+    "chrome": ("ps", "Start-Process chrome.exe", "Chrome khol diya, boss."),
+    "google chrome": ("ps", "Start-Process chrome.exe", "Chrome khol diya, boss."),
+    "kali": ("ps", "Start-Process wt.exe -ArgumentList wsl,-d,kali-linux", "Kali khol diya, boss."),
+    "notepad": ("ps", "Start-Process notepad.exe", "Notepad khol diya, boss."),
+    "calculator": ("ps", "Start-Process calc.exe", "Calculator khol diya, boss."),
+    "explorer": ("ps", "Start-Process explorer.exe", "File Explorer khol diya, boss."),
+    "file explorer": ("ps", "Start-Process explorer.exe", "File Explorer khol diya, boss."),
+    "settings": ("ps", "Start-Process ms-settings:", "Settings khol diya, boss."),
+    "terminal": ("ps", "Start-Process wt.exe", "Terminal khol diya, boss."),
+}
+
+
+def _open_app(text):
+    words = text
+    for w in ("hello jarvis", "hey jarvis"):
+        words = words.replace(w, " ")
+    words = " ".join(words.split())
+    starts_open = words.startswith("open ") or words.startswith("kholo ") or words.startswith("khol ")
+    ends_open = words.endswith(" kholo") or words.endswith(" khol") or " open karo" in words
+    if not (starts_open or ends_open):
+        return None
+    junk = {"open", "browser", "kholo", "khol", "karo", "please", "boss", "the", "jarvis", "hello", "hey"}
+    name = " ".join([w for w in words.split() if w not in junk])
+    if not name:
+        return None
+    if name in ("vscode", "code", "visual studio code"):
+        result = device.open_vscode(_base_dir())
+        if isinstance(result, dict) and result.get("ok"):
+            return "VS Code khol diya, boss."
+        return "VS Code khol nahi paya, boss."
+    if name in ("camera",):
+        settings.set_settings({"camera": True})
+        return "Camera is on. I can see."
+    if name in ("mic", "microphone"):
+        settings.set_settings({"mic": True})
+        return "Mic is on. I am listening."
+    if name in ("screen",):
+        settings.set_settings({"screen_viewing": True})
+        return "Screen viewing is on."
+    best = None
+    for key in sorted(APPS, key=len, reverse=True):
+        if key == name or key in name:
+            best = key
+            break
+    if best is None:
+        if len(name.split()) <= 2:
+            return "I do not know that app, boss."
+        return None
+    kind, command, reply = APPS[best]
+    if kind == "ps":
+        result = device.run_windows(command)
+        if isinstance(result, dict) and result.get("ok"):
+            return reply
+        if best == "kali":
+            result2 = device.run_windows("Start-Process wsl.exe -ArgumentList -d,kali-linux")
+            if isinstance(result2, dict) and result2.get("ok"):
+                return reply
+        return "I could not open that app, boss."
+    return "I do not know that app, boss."
 
 
 def handle_command(message):
@@ -49,5 +112,7 @@ def handle_command(message):
             first = result.get("summary", "")
             return "Yes boss, seekh liya. " + topic + " - saved." + (" " + first if first else "")
         return "Seekh nahi paya: " + str(result.get("error", "unknown error"))
+    opened = _open_app(text)
+    if opened is not None:
+        return opened
     return None
-
