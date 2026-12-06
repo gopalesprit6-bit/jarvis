@@ -65,8 +65,17 @@ def is_bye(text):
     return any(w in lowered.split() for w in BYE_WORDS)
 
 
+def is_wake(text):
+    t = text.lower()
+    if "jarvis" in t or "jarviz" in t or "jarwis" in t:
+        return True
+    return any(w in t for w in WAKE_WORDS)
+
+
 def strip_wake(text):
     cleaned = text.lower()
+    cleaned = re.sub(r"\b(hello|hallo|hallu|helo|hey|hi)\s+(jarvis|jarviz|jarwis)\b", " ", cleaned)
+    cleaned = re.sub(r"\b(jarvis|jarviz|jarwis)\b", " ", cleaned)
     for w in WAKE_WORDS:
         cleaned = cleaned.replace(w, " ")
     return " ".join(cleaned.split())
@@ -180,7 +189,7 @@ def main():
             handle_command(cmd)
             awake_until = time.time() + AWAKE_SECONDS
             continue
-        if any(w in text for w in WAKE_WORDS):
+        if is_wake(text):
             log("WAKE-WORD-DETECTED")
             rest = strip_wake(text)
             speak("Yes boss.")
@@ -210,3 +219,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
