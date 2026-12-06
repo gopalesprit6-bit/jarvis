@@ -43,3 +43,6 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Built Jarvis APK - installed from disk by setup_phone, not stored in git
+jarvis.apk
