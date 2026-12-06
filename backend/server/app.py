@@ -1,4 +1,4 @@
-﻿import os
+import os
 from datetime import datetime
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, UploadFile
@@ -14,6 +14,7 @@ import phone_setup
 import memory
 import settings
 import selfupdate
+import selfcode
 
 load_dotenv()
 app = FastAPI(title="Jarvis")
@@ -196,3 +197,22 @@ def skills_api():
 @app.post("/api/learn/queue")
 def learn_queue_api(body: LearnIn):
     return learn.queue_learn(body.topic)
+
+
+class SelfCodeIn(BaseModel):
+    description: str
+
+
+@app.post("/api/self-code")
+def self_code_api(body: SelfCodeIn):
+    return selfcode.queue_feature(body.description)
+
+
+@app.get("/api/self-code/status")
+def self_code_status_api():
+    return selfcode.get_status()
+
+
+@app.post("/api/self-code/run-queued")
+def self_code_run_api():
+    return selfcode.run_queued()

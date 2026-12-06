@@ -1,4 +1,4 @@
-﻿import os
+import os
 import device
 import phone_setup
 import settings
@@ -112,6 +112,24 @@ def handle_command(message):
             first = result.get("summary", "")
             return "Yes boss, seekh liya. " + topic + " - saved." + (" " + first if first else "")
         return "Seekh nahi paya: " + str(result.get("error", "unknown error"))
+    if text.startswith("add feature ") or text.startswith("add a feature ") or "khud me " in text or "apne liye " in text:
+        import selfcode
+        desc = message.strip()
+        for prefix in ("add feature ", "add a feature "):
+            if text.startswith(prefix):
+                desc = message.strip()[len(prefix):].strip()
+                break
+        if "khud me " in text:
+            desc = message.strip().split("khud me ", 1)[1].strip()
+        elif "apne liye " in text:
+            desc = message.strip().split("apne liye ", 1)[1].strip()
+        desc = desc.replace(" add karo", "").replace(" banao", "").strip()
+        if not desc:
+            return "Kya add karna hai, boss? Feature bhi bata do."
+        result = selfcode.queue_feature(desc)
+        if result.get("queued"):
+            return "Yes boss, " + desc + " likh raha hoon, ho jaye to bata dunga."
+        return "Add nahi kar paya: " + str(result.get("error", "unknown error"))
     opened = _open_app(text)
     if opened is not None:
         return opened
