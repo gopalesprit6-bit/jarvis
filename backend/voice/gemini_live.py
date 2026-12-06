@@ -1,8 +1,10 @@
 ﻿import asyncio
 import base64
+import collections
 import json
 import os
 import queue
+import sys
 import threading
 import time
 import urllib.request
@@ -28,6 +30,13 @@ PLAY_QUEUE = queue.Queue()
 MIC_QUEUE = queue.Queue()
 PAUSED = threading.Event()
 INTERRUPTED_AT = [0.0]
+RING = collections.deque()
+RING_LOCK = threading.Lock()
+TURN = [0]
+TURN_TIME = [0.0]
+BYE_TURN = [0]
+GATE = {"enrolled": None, "last_is_gopal": True, "last_score": 0.0, "last_turn": 0, "last_time": 0.0, "not_enrolled_logged": False}
+SUPPRESS_REPLY = [-1]
 
 SYSTEM_INSTRUCTION = (
     "You are Jarvis, the personal assistant of Gopal, talking on a phone call. "
@@ -78,6 +87,72 @@ def jarvis_post(path, payload):
         return {"ok": False, "error": type(e).__name__ + " " + str(e)[:150]}
 
 
+_vp = {"mod": None, "tried": False}
+
+
+def voiceprint_mod():
+    if _vp["mod"] is not None:
+        return _vp["mod"]
+    if _vp["tried"]:
+        return None
+    _vp["tried"] = True
+    try:
+        sys.path.insert(0, os.path.join(BASE, "backend", "voice"))
+        import voiceprint as vp
+        _vp["mod"] = vp
+        return vp
+    except Exception as e:
+        log("VOICEPRINT-LOAD-FAIL: " + type(e).__name__ + " " + str(e)[:150])
+        return None
+
+
+def ring_push(data):
+    with RING_LOCK:
+        RING.append((time.time(), data))
+        while RING and time.time() - RING[0][0] > 5.0:
+            RING.popleft()
+
+
+def ring_audio(start, end):
+    with RING_LOCK:
+        chunks = [b for (t, b) in RING if start <= t <= end]
+    if not chunks:
+        return np.empty(0, dtype=np.int16)
+    return np.frombuffer(b"".join(chunks), dtype=np.int16)
+
+
+def gate_check_async(turn_id, audio):
+    def run():
+        vp = voiceprint_mod()
+        if vp is None:
+            return
+        if not vp.is_enrolled():
+            if not GATE["not_enrolled_logged"]:
+                GATE["not_enrolled_logged"] = True
+                log("VOICEPRINT-NOT-ENROLLED")
+            GATE["enrolled"] = False
+            return
+        GATE["enrolled"] = True
+        try:
+            ok, score = vp.verify(audio)
+        except Exception as e:
+            log("VOICEPRINT-VERIFY-FAIL: " + type(e).__name__ + " " + str(e)[:150])
+            return
+        GATE["last_is_gopal"] = bool(ok)
+        GATE["last_score"] = float(score)
+        GATE["last_turn"] = turn_id
+        GATE["last_time"] = time.time()
+        if not ok:
+            SUPPRESS_REPLY[0] = turn_id
+            clear_playback()
+            log("NOT-GOPAL-IGNORED score=" + str(round(float(score), 3)))
+            if BYE_TURN[0] == turn_id and END_BYE.is_set():
+                END_BYE.clear()
+                log("BYE-IGNORED-NOT-GOPAL")
+        else:
+            log("GOPAL-VERIFIED score=" + str(round(float(score), 3)))
+    threading.Thread(target=run, daemon=True).start()
+
 def jarvis_get(path):
     try:
         with urllib.request.urlopen(SERVER + path, timeout=30) as resp:
@@ -90,6 +165,32 @@ def jarvis_get(path):
 
 def dispatch_tool(name, args):
     args = args or {}
+    vp = voiceprint_mod()
+    if vp is not None and vp.is_enrolled():
+        GATE["enrolled"] = True
+        if GATE["last_turn"] == TURN[0]:
+            if not GATE["last_is_gopal"]:
+                log("TOOL-REFUSED-NOT-GOPAL name=" + name)
+                return {"error": "only Gopal can ask Jarvis to do actions"}
+        else:
+            now = time.time()
+            if TURN_TIME[0]:
+                audio = ring_audio(TURN_TIME[0] - 3.5, TURN_TIME[0] + 0.5)
+            else:
+                audio = ring_audio(now - 3.5, now)
+            try:
+                ok, score = vp.verify(audio)
+            except Exception:
+                ok, score = True, 0.0
+            GATE["last_is_gopal"] = bool(ok)
+            GATE["last_score"] = float(score)
+            GATE["last_turn"] = TURN[0]
+            GATE["last_time"] = time.time()
+            if not ok:
+                SUPPRESS_REPLY[0] = TURN[0]
+                clear_playback()
+                log("TOOL-REFUSED-NOT-GOPAL name=" + name + " score=" + str(round(float(score), 3)))
+                return {"error": "only Gopal can ask Jarvis to do actions"}
     if name == "jarvis_action":
         command = args.get("command", "")
         if not command:
@@ -226,7 +327,9 @@ MIC_CHUNKS = [0]
 def mic_callback(indata, frames, time_info, status):
     if status:
         log("MIC-STATUS: " + str(status)[:100])
-    MIC_QUEUE.put(bytes(indata))
+    data = bytes(indata)
+    MIC_QUEUE.put(data)
+    ring_push(data)
     MIC_CHUNKS[0] += 1
     if MIC_CHUNKS[0] % 50 == 0:
         try:
@@ -287,6 +390,8 @@ async def receive_loop(ws):
                     if inline and inline.get("data"):
                         try:
                             audio = base64.b64decode(inline["data"])
+                            if SUPPRESS_REPLY[0] == TURN[0]:
+                                continue
                             PLAY_QUEUE.put(np.frombuffer(audio, dtype=np.int16))
                         except Exception as e:
                             log("AUDIO-DECODE-FAIL: " + str(e)[:100])
@@ -296,6 +401,10 @@ async def receive_loop(ws):
             if it and it.get("text"):
                 text = it["text"]
                 log("USER-SAID: " + text[:200])
+                TURN[0] += 1
+                TURN_TIME[0] = time.time()
+                now = time.time()
+                gate_check_async(TURN[0], ring_audio(now - 3.5, now))
                 if PAUSED.is_set():
                     clear_playback()
                     PAUSED.clear()
@@ -303,6 +412,7 @@ async def receive_loop(ws):
                 words = text.lower().split()
                 if any(w in words for w in BYE_WORDS) or "good bye" in text.lower():
                     log("BYE-HEARD")
+                    BYE_TURN[0] = TURN[0]
                     END_BYE.set()
                     if not bye_since:
                         bye_since = time.time()
@@ -436,6 +546,7 @@ async def run_session():
 
 if __name__ == "__main__":
     asyncio.run(run_session())
+
 
 
 
