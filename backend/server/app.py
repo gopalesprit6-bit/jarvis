@@ -12,9 +12,11 @@ import commands
 import phone_setup
 import memory
 import settings
+import selfupdate
 
 load_dotenv()
 app = FastAPI(title="Jarvis")
+SERVER_STARTED_AT = datetime.now().astimezone().isoformat()
 
 
 class ChatIn(BaseModel):
@@ -154,3 +156,23 @@ def device_vscode(body: VSCodeIn):
 @app.get("/api/device/chrome-tabs")
 def device_chrome_tabs():
     return device.chrome_tabs()
+
+
+@app.get("/api/version")
+def version_api():
+    return {
+        "service": "jarvis",
+        "head": selfupdate.git_head(),
+        "started_at": SERVER_STARTED_AT,
+        "self_update": selfupdate.read_marker(),
+    }
+
+
+@app.get("/api/self-heal")
+def self_heal_api():
+    return selfupdate.self_heal()
+
+
+@app.post("/api/self-update")
+def self_update_api():
+    return selfupdate.self_update()
