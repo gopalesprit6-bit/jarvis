@@ -1,7 +1,7 @@
-﻿"""Jarvis self-coding: write new feature code for itself, test it, deploy it.
+"""Jarvis self-coding: write new feature code for itself, test it, deploy it.
 
 How it works: queue a feature description, Jarvis asks its own brain
-(Ollama first, Groq fallback) for the code as JSON, writes new files or
+(Groq first for code, Ollama fallback: the local 3B model fails the JSON contract too often) for the code as JSON, writes new files or
 small anchor edits (or deletes a bad file), compile checks and import
 checks every changed file, runs the Phase 6 test harness when voice mode
 allows it, and only then commits and pushes to main. Any failure discards
@@ -163,14 +163,17 @@ def _drain_queue():
 
 
 def _ask_brain(prompt):
+    key = os.environ.get("GROQ_API_KEY", "")
+    if key:
+        try:
+            return brain.chat_groq(prompt, key, timeout=240), "groq-gpt-oss-120b"
+        except Exception as e:
+            _log("BRAIN-GROQ-FAILED " + str(e)[:200])
     try:
         return brain.chat_ollama(prompt, timeout=240), "ollama-llama3.2:3b"
     except Exception as e:
         _log("BRAIN-OLLAMA-FAILED " + str(e)[:200])
-    key = os.environ.get("GROQ_API_KEY", "")
-    if not key:
-        raise RuntimeError("Ollama failed and GROQ_API_KEY is not set")
-    return brain.chat_groq(prompt, key, timeout=240), "groq-gpt-oss-120b"
+    raise RuntimeError("both brain backends failed for code generation")
 
 
 def _build_prompt(description, extra):
@@ -206,10 +209,20 @@ def _parse_reply(text):
         lines = [l for l in raw.splitlines() if not l.strip().startswith("`")]
         raw = "\n".join(lines).strip()
     start = raw.find("{")
-    end = raw.rfind("}")
-    if start < 0 or end <= start:
+    if start < 0:
         raise ValueError("no JSON object in model reply")
-    return json.loads(raw[start:end + 1])
+    body = raw[start:]
+    try:
+        obj, _ = json.JSONDecoder().raw_decode(body)
+        return obj
+    except Exception:
+        pass
+    fixed = re.sub(r",\s*([}\]])", r"\1", body)
+    try:
+        obj, _ = json.JSONDecoder().raw_decode(fixed)
+        return obj
+    except Exception as e:
+        raise ValueError("could not parse model JSON: " + str(e)[:200])
 
 
 def _check_path(rel):
