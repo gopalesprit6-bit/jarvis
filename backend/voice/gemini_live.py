@@ -37,6 +37,7 @@ TURN_TIME = [0.0]
 BYE_TURN = [0]
 GATE = {"enrolled": None, "last_is_gopal": True, "last_score": 0.0, "last_turn": 0, "last_time": 0.0, "not_enrolled_logged": False, "identity_until": 0.0}
 IDENTITY_BUF = ["", 0.0]
+OVER_SEEN = [False]
 SUPPRESS_REPLY = [-1]
 
 SYSTEM_INSTRUCTION = (
@@ -45,7 +46,11 @@ SYSTEM_INSTRUCTION = (
     "and speak in the same language Gopal uses, Hindi, Hinglish or English. "
     "You never do PC work yourself. For anything on the PC, opening apps, changing settings, "
     "running commands, learning a skill, always call the Jarvis functions and speak the result back. "
-    "When Gopal says bye, goodbye or alvida, call end_call."
+    "When Gopal says bye, goodbye or alvida, call end_call. "
+    "Gopal ends every command with the word over, like a walkie-talkie. "
+    "Do not act or reply until you hear over, then do the whole command at once. "
+    "End every one of your own replies with the word over. "
+    "Ignore background noise and other people talking; only Gopal voice matters."
 )
 
 TOOLS_JSON = [{"function_declarations": [
@@ -110,7 +115,7 @@ def voiceprint_mod():
 def ring_push(data):
     with RING_LOCK:
         RING.append((time.time(), data))
-        while RING and time.time() - RING[0][0] > 5.0:
+        while RING and time.time() - RING[0][0] > 10.0:
             RING.popleft()
 
 
@@ -139,6 +144,19 @@ def gate_check_async(turn_id, audio):
             GATE["last_turn"] = turn_id
             GATE["last_time"] = time.time()
             log("GOPAL-PHRASE-ACTIVE")
+            return
+        try:
+            import numpy as _np
+            _a = _np.asarray(audio, dtype="float32") / 32768.0
+            _n = _a.size
+            _fr = _a[: (_n // 1600) * 1600].reshape(-1, 1600) if _n >= 1600 else _a.reshape(1, -1)
+            _rms = float(_np.sqrt(_np.mean(_fr ** 2, axis=1)).max()) if _fr.size else 0.0
+        except Exception:
+            _rms = 0.0
+        if _rms < 0.01:
+            SUPPRESS_REPLY[0] = turn_id
+            clear_playback()
+            log("NOISE-IGNORED rms=" + str(round(_rms, 4)))
             return
         try:
             ok, score = vp.verify(audio)
@@ -175,6 +193,10 @@ def jarvis_get(path):
 
 def dispatch_tool(name, args):
     args = args or {}
+    if name in ("jarvis_action", "device_run", "learn_skill") and not OVER_SEEN[0]:
+        return {"error": "The user has not said over yet. Say nothing and wait for the user to finish, then call the tool again with the full command."}
+    if name in ("jarvis_action", "device_run", "learn_skill"):
+        OVER_SEEN[0] = False
     vp = voiceprint_mod()
     if vp is not None and vp.is_enrolled():
         GATE["enrolled"] = True
@@ -432,6 +454,7 @@ async def receive_loop(ws):
                 now = time.time()
                 if now - IDENTITY_BUF[1] > 5.0:
                     IDENTITY_BUF[0] = text
+                    OVER_SEEN[0] = False
                 else:
                     IDENTITY_BUF[0] = IDENTITY_BUF[0] + " " + text
                 IDENTITY_BUF[1] = now
@@ -443,7 +466,16 @@ async def receive_loop(ws):
                     GATE["last_time"] = now
                     SUPPRESS_REPLY[0] = 0
                     log("GOPAL-PHRASE-VERIFIED")
-                gate_check_async(TURN[0], ring_audio(now - 5.0, now))
+                _padded = " " + low + " "
+                if " over " in _padded or low.rstrip().endswith("over"):
+                    GATE["last_is_gopal"] = True
+                    GATE["identity_until"] = now + 180.0
+                    GATE["last_turn"] = TURN[0]
+                    GATE["last_time"] = now
+                    OVER_SEEN[0] = True
+                    SUPPRESS_REPLY[0] = 0
+                    log("OVER-RECEIVED")
+                gate_check_async(TURN[0], ring_audio(now - 8.0, now))
                 if PAUSED.is_set():
                     clear_playback()
                     PAUSED.clear()

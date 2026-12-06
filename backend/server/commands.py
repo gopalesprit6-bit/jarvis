@@ -19,19 +19,21 @@ APPS = {
     "file explorer": ("ps", "Start-Process explorer.exe", "File Explorer khol diya, boss."),
     "settings": ("ps", "Start-Process ms-settings:", "Settings khol diya, boss."),
     "terminal": ("ps", "Start-Process wt.exe", "Terminal khol diya, boss."),
+    "edge": ("ps", "Start-Process msedge.exe", "Edge khol diya, boss."),
+    "microsoft edge": ("ps", "Start-Process msedge.exe", "Edge khol diya, boss."),
 }
 
 
 def _open_app(text):
     words = text
-    for w in ("hello jarvis", "hey jarvis"):
+    for w in ("hello jarvis", "hey jarvis", "i am gopal", "i m gopal", "myself gopal"):
         words = words.replace(w, " ")
     words = " ".join(words.split())
     starts_open = words.startswith("open ") or words.startswith("kholo ") or words.startswith("khol ")
     ends_open = words.endswith(" kholo") or words.endswith(" khol") or " open karo" in words
     if not (starts_open or ends_open):
         return None
-    junk = {"open", "browser", "kholo", "khol", "karo", "please", "boss", "the", "jarvis", "hello", "hey"}
+    junk = {"open", "browser", "kholo", "khol", "karo", "please", "boss", "the", "jarvis", "hello", "hey", "over", "gopal", "i", "am", "m", "myself", "naam", "mera", "name", "my", "is"}
     name = " ".join([w for w in words.split() if w not in junk])
     if not name:
         return None
@@ -55,6 +57,16 @@ def _open_app(text):
             best = key
             break
     if best is None:
+        aliases = {"edge": "msedge.exe", "word": "winword.exe", "excel": "excel.exe", "powerpoint": "powerpnt.exe", "outlook": "outlook.exe", "paint": "mspaint.exe"}
+        tried = []
+        if name in aliases:
+            tried.append(aliases[name])
+        tried.append(name + ".exe")
+        tried.append(name)
+        for cand in tried:
+            result = device.run_windows("Start-Process " + cand)
+            if isinstance(result, dict) and result.get("ok"):
+                return name + " khol diya, boss."
         if len(name.split()) <= 2:
             return "I do not know that app, boss."
         return None
@@ -69,6 +81,29 @@ def _open_app(text):
                 return reply
         return "I could not open that app, boss."
     return "I do not know that app, boss."
+
+
+def _search(text):
+    low = text
+    topic = None
+    for marker in ("search about ", "search for ", "search "):
+        if marker in low:
+            topic = low.split(marker, 1)[1].strip()
+            break
+    if not topic:
+        return None
+    for tail in (" over", " please", " boss", " karo", " kar do"):
+        if topic.endswith(tail):
+            topic = topic[: -len(tail)].strip()
+    if not topic:
+        return None
+    import urllib.parse
+    q = urllib.parse.quote_plus(topic)
+    url = "https://www.bing.com/search?q=" + q
+    result = device.run_windows("Start-Process msedge.exe \"" + url + "\"")
+    if isinstance(result, dict) and result.get("ok"):
+        return "Edge me " + topic + " search kar diya, boss."
+    return "Search khol nahi paya, boss."
 
 
 def handle_command(message):
@@ -134,6 +169,9 @@ def handle_command(message):
         if result.get("queued"):
             return "Yes boss, " + desc + " likh raha hoon, ho jaye to bata dunga."
         return "Add nahi kar paya: " + str(result.get("error", "unknown error"))
+    searched = _search(text)
+    if searched is not None:
+        return searched
     opened = _open_app(text)
     if opened is not None:
         return opened
